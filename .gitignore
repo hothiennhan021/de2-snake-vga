@@ -1,0 +1,29 @@
+# Quartus II generated & temporary files
+*.bak
+*.qws
+*.ddb
+*.rpt
+*.sof
+*.pof
+*.pin
+*.summary
+*.smsg
+*.done
+*.jdi
+*.qdf
+*.eqn
+*.bsf
+*.cmp
+*.inc
+*.log
+db/
+incremental_db/
+output_files/
+simulation/
+greybox_tmp/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*~
