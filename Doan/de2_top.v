@@ -93,7 +93,7 @@ module de2_top (
     assign VGA_SYNC  = vga_sync_n;
 
     wire [5:0] grid_x = h_count[9:4];
-    wire [4:0] grid_y = v_count[9:4];
+    wire [4:0] grid_y = v_count[8:4];
 
     // ---- is_body computation ----
     reg       is_body;
@@ -138,12 +138,13 @@ module de2_top (
         .apple_y     (food_y),
         .head_x      (head_x),
         .head_y      (head_y),
-        .is_body     (is_body),
-        .trap_on     (trap_on),
-        .big_apple_on(big_apple_on),
-        .vga_r       (VGA_R),
-        .vga_g       (VGA_G),
-        .vga_b       (VGA_B)
+        .is_body      (is_body),
+        .trap_on      (trap_on),
+        .big_apple_on (big_apple_on),
+        .shield_active(shield_active),
+        .vga_r        (VGA_R),
+        .vga_g        (VGA_G),
+        .vga_b        (VGA_B)
     );
 
 endmodule

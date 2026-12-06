@@ -1,6 +1,8 @@
 module clock_divider (
     input  wire        clk,
     input  wire        rst,
+    input  wire        enable,
+    input  wire        clear,
     input  wire [6:0]  score,
     input  wire        slow,
     output reg         game_tick
@@ -38,10 +40,10 @@ module clock_divider (
     end
 
     always @(posedge clk) begin
-        if (rst) begin
+        if (rst || clear) begin
             counter   <= 24'd0;
             game_tick <= 1'b0;
-        end else begin
+        end else if (enable) begin
             if (counter >= max_count - 24'd1) begin
                 counter   <= 24'd0;
                 game_tick <= 1'b1;
@@ -49,6 +51,8 @@ module clock_divider (
                 counter   <= counter + 24'd1;
                 game_tick <= 1'b0;
             end
+        end else begin
+            game_tick <= 1'b0;
         end
     end
 endmodule

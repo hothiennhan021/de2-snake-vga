@@ -1,4 +1,6 @@
-module debounce (
+module debounce #(
+    parameter [19:0] CNT_MAX = 20'd499_999
+) (
     input  wire clk,
     input  wire rst,
     input  wire btn_in,
@@ -24,7 +26,7 @@ module debounce (
             if (sync1 == btn_stable) begin
                 cnt <= 20'd0;
             end else begin
-                if (cnt == 20'd499_999) begin
+                if (cnt == CNT_MAX) begin
                     btn_stable <= sync1;
                     cnt        <= 20'd0;
                 end else begin

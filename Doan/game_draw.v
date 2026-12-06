@@ -11,6 +11,7 @@ module game_draw (
     input  wire        is_body,
     input  wire        trap_on,
     input  wire        big_apple_on,
+    input  wire        shield_active,
     output reg  [9:0]  vga_r,
     output reg  [9:0]  vga_g,
     output reg  [9:0]  vga_b
@@ -29,7 +30,7 @@ module game_draw (
     localparam [9:0] COLOR_TRAP_EDG_R = 10'h3FF, COLOR_TRAP_EDG_G = 10'h3FF, COLOR_TRAP_EDG_B = 10'h3FF;
 
     wire [5:0] grid_x = h_count[9:4];
-    wire [4:0] grid_y = v_count[9:4];
+    wire [4:0] grid_y = v_count[8:4];
 
     wire hud_band  = (grid_y == 5'd0) || (grid_y == 5'd29) ||
                      (grid_x < 6'd6)  || (grid_x > 6'd33);
@@ -37,6 +38,9 @@ module game_draw (
                                    (grid_y == 5'd1) || (grid_y == 5'd28));
     wire apple_on  = (grid_x == apple_x)  && (grid_y == apple_y);
     wire head_on   = (grid_x == head_x)   && (grid_y == head_y);
+    wire head_edge = head_on && (
+        (h_count[3:0] == 4'd0) || (h_count[3:0] == 4'd15) ||
+        (v_count[3:0] == 4'd0) || (v_count[3:0] == 4'd15));
     wire trap_edge = trap_on && (
         (h_count[3:0] == 4'd0)  || (h_count[3:0] == 4'd15) ||
         (v_count[3:0] == 4'd0)  || (v_count[3:0] == 4'd15));
@@ -103,6 +107,8 @@ module game_draw (
             game_r = COLOR_BIG_APL_R; game_g = COLOR_BIG_APL_G; game_b = COLOR_BIG_APL_B;
         end else if (apple_on) begin
             game_r = COLOR_FOOD_R;    game_g = COLOR_FOOD_G;    game_b = COLOR_FOOD_B;
+        end else if (head_on && shield_active && head_edge) begin
+            game_r = 10'h000;         game_g = 10'h3FF;         game_b = 10'h3FF;
         end else if (head_on) begin
             game_r = COLOR_HEAD_R;    game_g = COLOR_HEAD_G;    game_b = COLOR_HEAD_B;
         end else if (is_body) begin

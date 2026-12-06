@@ -1,4 +1,6 @@
-module snake_top (
+module snake_top #(
+    parameter [19:0] DB_CNT_MAX = 20'd499_999
+) (
     input  wire        CLOCK_50,
     input  wire [3:0]  KEY,
     input  wire [2:0]  SW,          // SW[0]=reset, SW[1]=start, SW[2]=pause
@@ -37,7 +39,15 @@ module snake_top (
     output wire [17:0] LEDR
 );
 
-    wire rst = SW[0];
+    reg        rst_s0, rst_sync;
+    reg [1:0]  lvl_s0, lvl_sync;
+    always @(posedge CLOCK_50) begin
+        rst_s0   <= SW[0];
+        rst_sync <= rst_s0;
+        lvl_s0   <= SW_LEVEL;
+        lvl_sync <= lvl_s0;
+    end
+    wire rst = rst_sync;
 
     // ---- PS/2 Keyboard ----
     wire ps2_up, ps2_down, ps2_left, ps2_right;
@@ -58,36 +68,15 @@ module snake_top (
         .key_l    (ps2_l)
     );
 
-    // ---- KEY buttons ----
+    // ---- KEY buttons & SW[2:1] switches (2-FF synced + debounced) ----
     wire btn_up_k, btn_down_k, btn_left_k, btn_right_k;
-    debounce u_db0 (.clk(CLOCK_50), .rst(rst), .btn_in(~KEY[0]), .btn_pulse(btn_up_k));
-    debounce u_db1 (.clk(CLOCK_50), .rst(rst), .btn_in(~KEY[1]), .btn_pulse(btn_down_k));
-    debounce u_db2 (.clk(CLOCK_50), .rst(rst), .btn_in(~KEY[3]), .btn_pulse(btn_left_k));
-    debounce u_db3 (.clk(CLOCK_50), .rst(rst), .btn_in(~KEY[2]), .btn_pulse(btn_right_k));
-
-    reg sw1_prev;
-    reg sw_start_pulse;	
-    always @(posedge CLOCK_50) begin
-        if (rst) begin
-            sw1_prev       <= 1'b0;
-            sw_start_pulse <= 1'b0;
-        end else begin
-            sw1_prev       <= SW[1];
-            sw_start_pulse <= SW[1] & ~sw1_prev;
-        end
-    end
-
-    reg sw2_prev;
-    reg sw_pause_pulse;
-    always @(posedge CLOCK_50) begin
-        if (rst) begin
-            sw2_prev       <= 1'b0;
-            sw_pause_pulse <= 1'b0;
-        end else begin
-            sw2_prev       <= SW[2];
-            sw_pause_pulse <= SW[2] & ~sw2_prev;
-        end
-    end
+    wire sw_start_pulse, sw_pause_pulse;
+    debounce #(.CNT_MAX(DB_CNT_MAX)) u_db0 (.clk(CLOCK_50), .rst(rst), .btn_in(~KEY[0]), .btn_pulse(btn_up_k));
+    debounce #(.CNT_MAX(DB_CNT_MAX)) u_db1 (.clk(CLOCK_50), .rst(rst), .btn_in(~KEY[1]), .btn_pulse(btn_down_k));
+    debounce #(.CNT_MAX(DB_CNT_MAX)) u_db2 (.clk(CLOCK_50), .rst(rst), .btn_in(~KEY[3]), .btn_pulse(btn_left_k));
+    debounce #(.CNT_MAX(DB_CNT_MAX)) u_db3 (.clk(CLOCK_50), .rst(rst), .btn_in(~KEY[2]), .btn_pulse(btn_right_k));
+    debounce #(.CNT_MAX(DB_CNT_MAX)) u_db_start (.clk(CLOCK_50), .rst(rst), .btn_in(SW[1]), .btn_pulse(sw_start_pulse));
+    debounce #(.CNT_MAX(DB_CNT_MAX)) u_db_pause (.clk(CLOCK_50), .rst(rst), .btn_in(SW[2]), .btn_pulse(sw_pause_pulse));
 
     wire button_start  = sw_start_pulse | ps2_enter;
     wire button_pause  = sw_pause_pulse | ps2_p;
@@ -110,7 +99,7 @@ module snake_top (
         .button_pause (button_pause),
         .collision    (collision),
         .win          (win),
-        .sw_level     (SW_LEVEL),
+        .sw_level     (lvl_sync),
         .state        (state),
         .level        (level)
     );
@@ -123,6 +112,8 @@ module snake_top (
     clock_divider u_clkdiv (
         .clk      (CLOCK_50),
         .rst      (rst),
+        .enable   (state == 3'd1),
+        .clear    (state == 3'd0),
         .score    (score),
         .slow     (slow_active),
         .game_tick(game_tick)
@@ -195,33 +186,37 @@ module snake_top (
     assign o_num_traps      = num_traps;
 
     // ---- BCD conversion for HEX displays ----
-    reg [3:0] sc_tens, sc_units;
+    reg [3:0] sc_tens;
+    reg [6:0] sc_rem;
     always @(*) begin
-        if      (score >= 7'd90) begin sc_tens=4'd9; sc_units=score-7'd90; end
-        else if (score >= 7'd80) begin sc_tens=4'd8; sc_units=score-7'd80; end
-        else if (score >= 7'd70) begin sc_tens=4'd7; sc_units=score-7'd70; end
-        else if (score >= 7'd60) begin sc_tens=4'd6; sc_units=score-7'd60; end
-        else if (score >= 7'd50) begin sc_tens=4'd5; sc_units=score-7'd50; end
-        else if (score >= 7'd40) begin sc_tens=4'd4; sc_units=score-7'd40; end
-        else if (score >= 7'd30) begin sc_tens=4'd3; sc_units=score-7'd30; end
-        else if (score >= 7'd20) begin sc_tens=4'd2; sc_units=score-7'd20; end
-        else if (score >= 7'd10) begin sc_tens=4'd1; sc_units=score-7'd10; end
-        else                     begin sc_tens=4'd0; sc_units=score[3:0]; end
+        if      (score >= 7'd90) begin sc_tens=4'd9; sc_rem=score-7'd90; end
+        else if (score >= 7'd80) begin sc_tens=4'd8; sc_rem=score-7'd80; end
+        else if (score >= 7'd70) begin sc_tens=4'd7; sc_rem=score-7'd70; end
+        else if (score >= 7'd60) begin sc_tens=4'd6; sc_rem=score-7'd60; end
+        else if (score >= 7'd50) begin sc_tens=4'd5; sc_rem=score-7'd50; end
+        else if (score >= 7'd40) begin sc_tens=4'd4; sc_rem=score-7'd40; end
+        else if (score >= 7'd30) begin sc_tens=4'd3; sc_rem=score-7'd30; end
+        else if (score >= 7'd20) begin sc_tens=4'd2; sc_rem=score-7'd20; end
+        else if (score >= 7'd10) begin sc_tens=4'd1; sc_rem=score-7'd10; end
+        else                     begin sc_tens=4'd0; sc_rem=score;       end
     end
+    wire [3:0] sc_units = sc_rem[3:0];
 
-    reg [3:0] hs_tens, hs_units;
+    reg [3:0] hs_tens;
+    reg [6:0] hs_rem;
     always @(*) begin
-        if      (high_score >= 7'd90) begin hs_tens=4'd9; hs_units=high_score-7'd90; end
-        else if (high_score >= 7'd80) begin hs_tens=4'd8; hs_units=high_score-7'd80; end
-        else if (high_score >= 7'd70) begin hs_tens=4'd7; hs_units=high_score-7'd70; end
-        else if (high_score >= 7'd60) begin hs_tens=4'd6; hs_units=high_score-7'd60; end
-        else if (high_score >= 7'd50) begin hs_tens=4'd5; hs_units=high_score-7'd50; end
-        else if (high_score >= 7'd40) begin hs_tens=4'd4; hs_units=high_score-7'd40; end
-        else if (high_score >= 7'd30) begin hs_tens=4'd3; hs_units=high_score-7'd30; end
-        else if (high_score >= 7'd20) begin hs_tens=4'd2; hs_units=high_score-7'd20; end
-        else if (high_score >= 7'd10) begin hs_tens=4'd1; hs_units=high_score-7'd10; end
-        else                          begin hs_tens=4'd0; hs_units=high_score[3:0]; end
+        if      (high_score >= 7'd90) begin hs_tens=4'd9; hs_rem=high_score-7'd90; end
+        else if (high_score >= 7'd80) begin hs_tens=4'd8; hs_rem=high_score-7'd80; end
+        else if (high_score >= 7'd70) begin hs_tens=4'd7; hs_rem=high_score-7'd70; end
+        else if (high_score >= 7'd60) begin hs_tens=4'd6; hs_rem=high_score-7'd60; end
+        else if (high_score >= 7'd50) begin hs_tens=4'd5; hs_rem=high_score-7'd50; end
+        else if (high_score >= 7'd40) begin hs_tens=4'd4; hs_rem=high_score-7'd40; end
+        else if (high_score >= 7'd30) begin hs_tens=4'd3; hs_rem=high_score-7'd30; end
+        else if (high_score >= 7'd20) begin hs_tens=4'd2; hs_rem=high_score-7'd20; end
+        else if (high_score >= 7'd10) begin hs_tens=4'd1; hs_rem=high_score-7'd10; end
+        else                          begin hs_tens=4'd0; hs_rem=high_score;       end
     end
+    wire [3:0] hs_units = hs_rem[3:0];
 
     wire [3:0] level_disp = {2'd0, level} + 4'd1;
 

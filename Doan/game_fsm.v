@@ -34,7 +34,11 @@ module game_fsm (
                     else if (button_pause)
                         state <= PAUSE;
                 PAUSE:
-                    if (button_pause || button_start)
+                    if (win)
+                        state <= WIN_ST;
+                    else if (collision)
+                        state <= GAME_OVER;
+                    else if (button_pause || button_start)
                         state <= PLAYING;
                 GAME_OVER:
                     if (button_start)

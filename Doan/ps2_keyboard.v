@@ -13,32 +13,60 @@ module ps2_keyboard (
     output reg  key_l
 );
     reg [2:0] clk_sync;
-    always @(posedge clk) clk_sync <= {clk_sync[1:0], ps2_clk};
+    reg [1:0] dat_sync;
+    always @(posedge clk) begin
+        if (rst) begin
+            clk_sync <= 3'b111;
+            dat_sync <= 2'b11;
+        end else begin
+            clk_sync <= {clk_sync[1:0], ps2_clk};
+            dat_sync <= {dat_sync[0],   ps2_dat};
+        end
+    end
     wire clk_fall = clk_sync[2] & ~clk_sync[1];
+    wire dat_in   = dat_sync[1];
 
     reg [3:0]  bit_cnt;
+    reg [12:0] idle_cnt;
     reg [10:0] shift_reg;
     reg [10:0] frame;
     reg        frame_rdy;
     reg        extended;
     reg        release_f;
 
-    wire [7:0] sc = frame[8:1];
+    wire [10:0] next_frame = {dat_in, shift_reg[10:1]};
+    wire [7:0]  sc         = frame[8:1];
 
-    // Shift register: collects 11 bits per PS/2 frame
+    // Shift register: collects 11 bits per PS/2 frame with start/stop/odd-parity & 100us idle recovery
     always @(posedge clk) begin
         frame_rdy <= 1'b0;
         if (rst) begin
             bit_cnt   <= 4'd0;
+            idle_cnt  <= 13'd0;
             shift_reg <= 11'd0;
+            frame     <= 11'd0;
         end else if (clk_fall) begin
-            shift_reg <= {ps2_dat, shift_reg[10:1]};
+            idle_cnt  <= 13'd0;
+            shift_reg <= next_frame;
             if (bit_cnt == 4'd10) begin
-                bit_cnt   <= 4'd0;
-                frame     <= {ps2_dat, shift_reg[10:1]};
-                frame_rdy <= 1'b1;
+                bit_cnt <= 4'd0;
+                if ((next_frame[0] == 1'b0) && (next_frame[10] == 1'b1) && (^next_frame[9:1] == 1'b1)) begin
+                    frame     <= next_frame;
+                    frame_rdy <= 1'b1;
+                end
             end else begin
                 bit_cnt <= bit_cnt + 4'd1;
+            end
+        end else if (bit_cnt != 4'd0) begin
+            if (clk_sync[2]) begin
+                if (idle_cnt == 13'd5000) begin
+                    bit_cnt  <= 4'd0;
+                    idle_cnt <= 13'd0;
+                end else begin
+                    idle_cnt <= idle_cnt + 13'd1;
+                end
+            end else begin
+                idle_cnt <= 13'd0;
             end
         end
     end

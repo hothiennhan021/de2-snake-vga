@@ -49,22 +49,32 @@ module game_logic (
     localparam INIT_HEAD_X = 6'd20;
     localparam INIT_HEAD_Y = 5'd15;
 
+    reg [1:0] curr_dir;
     reg [1:0] next_dir;
     reg [5:0] new_head_x;
     reg [4:0] new_head_y;
-    reg [6:0] i, j, k;
+    reg [6:0] i, j, k, kb;
     reg        finding_food;
     reg [5:0]  candidate_x;
     reg [4:0]  candidate_y;
+    reg        finding_big;
+    reg [5:0]  big_cand_x;
+    reg [4:0]  big_cand_y;
     reg [5:0]  big_apple_timer;
     reg [2:0]  food_since_big;
     reg        shield_has_charge;
     reg [6:0]  slow_timer;
 
-    reg [15:0] lfsr;
-    wire feedback = lfsr[15] ^ lfsr[14] ^ lfsr[12] ^ lfsr[3];
-    wire [5:0] rand_x = (lfsr[5:0]  >= 6'd40) ? lfsr[5:0]  - 6'd40 : lfsr[5:0];
-    wire [4:0] rand_y = (lfsr[12:8] >= 5'd30) ? lfsr[12:8] - 5'd30 : lfsr[12:8];
+    wire [5:0] rand_x;
+    wire [4:0] rand_y;
+
+    randomfood u_rng (
+        .clk   (clk),
+        .rst   (rst),
+        .en    (1'b1),
+        .rand_x(rand_x),
+        .rand_y(rand_y)
+    );
 
     assign slow_active      = (slow_timer > 7'd0);
     assign big_apple_active = (big_apple_timer > 6'd0);
@@ -95,10 +105,10 @@ module game_logic (
         if (rst || state == MENU) begin
             next_dir <= DIR_RIGHT;
         end else if (state == PLAYING) begin
-            if      (button_up    && next_dir != DIR_DOWN)  next_dir <= DIR_UP;
-            else if (button_down  && next_dir != DIR_UP)    next_dir <= DIR_DOWN;
-            else if (button_left  && next_dir != DIR_RIGHT) next_dir <= DIR_LEFT;
-            else if (button_right && next_dir != DIR_LEFT)  next_dir <= DIR_RIGHT;
+            if      (button_up    && curr_dir != DIR_DOWN)  next_dir <= DIR_UP;
+            else if (button_down  && curr_dir != DIR_UP)    next_dir <= DIR_DOWN;
+            else if (button_left  && curr_dir != DIR_RIGHT) next_dir <= DIR_LEFT;
+            else if (button_right && curr_dir != DIR_LEFT)  next_dir <= DIR_RIGHT;
         end
     end
 
@@ -117,16 +127,17 @@ module game_logic (
     wire wall_hit = (new_head_x <= 6'd6) || (new_head_x >= 6'd33) ||
                     (new_head_y <= 5'd1) || (new_head_y >= 5'd28);
 
-    wire eat_food = (new_head_x == food_x) && (new_head_y == food_y);
+    wire eat_food = !finding_food && (new_head_x == food_x) && (new_head_y == food_y);
     wire eat_big  = big_apple_active && (new_head_x == big_apple_x) && (new_head_y == big_apple_y);
     wire any_eat  = eat_food || eat_big;
+    wire [6:0] eat_pts = (eat_big ? 7'd3 : 7'd0) + (eat_food ? 7'd1 : 7'd0);
 
     reg self_hit;
     always @(*) begin
         self_hit = 1'b0;
         for (j = 7'd1; j <= 7'd63; j = j + 7'd1) begin
             if (j < snake_len) begin
-                if (any_eat || (j < (snake_len - 7'd1))) begin
+                if ((any_eat && snake_len < 7'd64) || (j < (snake_len - 7'd1))) begin
                     if ((new_head_x == body_x_flat[j*6+:6]) && (new_head_y == body_y_flat[j*5+:5]))
                         self_hit = 1'b1;
                 end
@@ -171,11 +182,32 @@ module game_logic (
         end
     end
 
-    always @(posedge clk) begin
-        if (score > high_score) high_score <= score;
+    reg big_on_body;
+    always @(*) begin
+        big_on_body = 1'b0;
+        for (kb = 7'd0; kb <= 7'd63; kb = kb + 7'd1) begin
+            if (kb < snake_len) begin
+                if ((big_cand_x == body_x_flat[kb*6+:6]) && (big_cand_y == body_y_flat[kb*5+:5]))
+                    big_on_body = 1'b1;
+            end
+        end
+    end
 
+    reg big_on_trap;
+    reg [3:0] tbi;
+    always @(*) begin
+        big_on_trap = 1'b0;
+        for (tbi = 4'd0; tbi <= 4'd11; tbi = tbi + 4'd1) begin
+            if (tbi < num_traps) begin
+                if ((big_cand_x == trap_x_flat[tbi*6+:6]) && (big_cand_y == trap_y_flat[tbi*5+:5]))
+                    big_on_trap = 1'b1;
+            end
+        end
+    end
+
+    always @(posedge clk) begin
         if (rst) begin
-            lfsr            <= 16'hACE1;
+            curr_dir        <= DIR_RIGHT;
             head_x          <= INIT_HEAD_X;
             head_y          <= INIT_HEAD_Y;
             snake_len       <= 7'd3;
@@ -188,6 +220,9 @@ module game_logic (
             finding_food    <= 1'b0;
             candidate_x     <= 6'd0;
             candidate_y     <= 5'd0;
+            finding_big     <= 1'b0;
+            big_cand_x      <= 6'd0;
+            big_cand_y      <= 5'd0;
             big_apple_timer <= 6'd0;
             big_apple_x     <= 6'd0;
             big_apple_y     <= 5'd0;
@@ -206,9 +241,10 @@ module game_logic (
             end
 
         end else begin
-            lfsr <= {lfsr[14:0], feedback};
+            if (score > high_score) high_score <= score;
 
             if (state == MENU) begin
+                curr_dir        <= DIR_RIGHT;
                 head_x          <= INIT_HEAD_X;
                 head_y          <= INIT_HEAD_Y;
                 snake_len       <= 7'd3;
@@ -220,6 +256,9 @@ module game_logic (
                 finding_food    <= 1'b0;
                 candidate_x     <= 6'd0;
                 candidate_y     <= 5'd0;
+                finding_big     <= 1'b0;
+                big_cand_x      <= 6'd0;
+                big_cand_y      <= 5'd0;
                 big_apple_timer <= 6'd0;
                 big_apple_x     <= 6'd0;
                 big_apple_y     <= 5'd0;
@@ -260,6 +299,7 @@ module game_logic (
                         end
                     end else begin
                         collision <= 1'b0;
+                        curr_dir  <= next_dir;
                         for (i = 7'd63; i >= 7'd1; i = i - 7'd1) begin
                             if (any_eat ? (i <= snake_len && i < 7'd64) : (i < snake_len)) begin
                                 body_x_flat[i*6+:6] <= body_x_flat[(i-7'd1)*6+:6];
@@ -274,24 +314,26 @@ module game_logic (
                         if (any_eat && snake_len < 7'd64)
                             snake_len <= snake_len + 7'd1;
 
+                        if (any_eat) begin
+                            if (score + eat_pts >= 7'd99) score <= 7'd99;
+                            else                          score <= score + eat_pts;
+
+                            if (level == 2'd0 && (score + eat_pts >= 7'd10))
+                                win <= 1'b1;
+                        end
+
                         if (eat_big) begin
                             big_apple_timer <= 6'd0;
-                            if (score <= 7'd96) score <= score + 7'd3;
-                            else                score <= 7'd99;
-                            
-                            if (level == 2'd0 && (score + 7'd3 >= 7'd10))
-                                win <= 1'b1;
-                        end else if (eat_food) begin
-                            if (score < 7'd99) score <= score + 7'd1;
-                            
-                            if (level == 2'd0 && (score + 7'd1 >= 7'd10))
-                                win <= 1'b1;
+                            finding_big     <= 1'b0;
+                        end
 
+                        if (eat_food) begin
                             if (food_since_big == 3'd4) begin
                                 food_since_big  <= 3'd0;
-                                big_apple_x     <= (rand_x >= 6'd7 && rand_x <= 6'd32) ? rand_x : 6'd20;
-                                big_apple_y     <= (rand_y >= 5'd2  && rand_y <= 5'd27) ? rand_y : 5'd15;
-                                big_apple_timer <= 6'd50;
+                                big_apple_timer <= 6'd0;
+                                finding_big     <= 1'b1;
+                                big_cand_x      <= rand_x ^ 6'd7;
+                                big_cand_y      <= rand_y ^ 5'd5;
                             end else begin
                                 food_since_big <= food_since_big + 3'd1;
                             end
@@ -299,13 +341,14 @@ module game_logic (
                             finding_food <= 1'b1;
                             candidate_x  <= rand_x;
                             candidate_y  <= rand_y;
-                            
+
                             food_x <= 6'd0;
                             food_y <= 5'd0;
                         end
                     end
                 end else if (finding_food) begin
                     if (!food_on_body && !food_on_trap &&
+                        !(big_apple_active && candidate_x == big_apple_x && candidate_y == big_apple_y) &&
                         candidate_x >= 6'd7 && candidate_x <= 6'd32 &&
                         candidate_y >= 5'd2 && candidate_y <= 5'd27) begin
                         food_x       <= candidate_x;
@@ -314,6 +357,19 @@ module game_logic (
                     end else begin
                         candidate_x <= rand_x;
                         candidate_y <= rand_y;
+                    end
+                end else if (finding_big) begin
+                    if (!big_on_body && !big_on_trap &&
+                        !(big_cand_x == food_x && big_cand_y == food_y) &&
+                        big_cand_x >= 6'd7 && big_cand_x <= 6'd32 &&
+                        big_cand_y >= 5'd2 && big_cand_y <= 5'd27) begin
+                        big_apple_x     <= big_cand_x;
+                        big_apple_y     <= big_cand_y;
+                        big_apple_timer <= 6'd50;
+                        finding_big     <= 1'b0;
+                    end else begin
+                        big_cand_x <= rand_x;
+                        big_cand_y <= rand_y;
                     end
                 end
 
